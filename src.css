@@ -4,6 +4,7 @@
   --mt-ink: var(--text-normal);
   color: var(--mt-ink);
   padding: 1.25rem 0;
+  box-sizing: border-box;
   font-family: "MT CM", "Latin Modern Roman", "Palatino Linotype", Georgia, serif;
   font-size: 1rem;
 }
@@ -17,16 +18,25 @@
 .mt-seg { position: absolute; top: 0; height: 1px; background: var(--mt-ink); }
 .mt-bar { position: absolute; top: -5px; width: 1px; height: 11px; background: var(--mt-ink); transform: rotate(22deg); }
 .mt-range { position: absolute; background: var(--mt-ink); }
+.mt-range::before, .mt-range::after { content: ""; position: absolute; width: 1px; height: calc(100% + 4px); background: var(--mt-ink); }
+.mt-range::before { left: 0; } .mt-range::after { right: 0; }
+.mt-r-up::before, .mt-r-up::after { bottom: 0; }
+.mt-r-down::before, .mt-r-down::after { top: 0; }
+.mt-bl { position: absolute; top: 0; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; font-size: .56rem; line-height: 1.15; font-style: italic; letter-spacing: .06em; }
+.mt-bar.mt-tall { top: -10px; height: 21px; }
+.mt-cell, .mt-cell * { overflow-wrap: normal; word-break: normal; }
 .mt-cell {
   grid-column: 1; justify-self: start; box-sizing: border-box;
   display: flex; flex-direction: column; min-width: 0;
   padding: 0 .4rem 0 .6rem;
   border-left: 1px solid var(--mt-ink);
 }
-.mt-cell.mt-up   { grid-row: 1; align-self: end; padding-bottom: .5rem; }
-.mt-cell.mt-down { grid-row: 3; align-self: start; padding-top: .5rem; }
-.mt-date { font-weight: bold; font-size: 1rem; line-height: 1.2; font-variant-numeric: lining-nums; }
-.mt-title { font-size: .68rem; line-height: 1.3; letter-spacing: .01em; text-transform: uppercase; margin-top: .15rem; overflow-wrap: break-word; hyphens: auto; }
+.mt-cell.mt-up   { grid-row: 1; align-self: end; padding-bottom: .9rem; }
+.mt-cell.mt-down { grid-row: 3; align-self: start; padding-top: .9rem; }
+.mt-date { font-size: 1.1rem; line-height: 1.2; font-variant-numeric: lining-nums; }
+.mt-title { font-size: .68rem; line-height: 1.35; letter-spacing: .06em; text-transform: uppercase; margin-top: .2rem; hyphens: auto; }
+.mt-tight .mt-date { font-size: 1rem; }
+.mt-tight .mt-title { font-size: .6rem; letter-spacing: .01em; }
 .mt-desc em { font-style: normal; }
-.mt-desc { font-size: .72rem; line-height: 1.35; font-style: italic; margin-top: .25rem; overflow-wrap: break-word; hyphens: auto; }
+.mt-desc { font-size: .72rem; line-height: 1.35; font-style: italic; margin-top: .25rem; hyphens: auto;  }
 .mt-error { font-size: .8rem; font-style: italic; margin-top: 1rem; }

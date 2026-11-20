@@ -36,16 +36,34 @@ function label(d, era, withEra) {
   return s;
 }
 
+// "21 – 27 December 1968", "28 July – 11 November 1918", "27 BCE – 14 CE"
+function rangeLabel(a, ea, b, eb) {
+  const abbr = !!(a.day && b.day);
+  const era = (d, e) => (e === "BCE" || d.explicitEra ? e : null);
+  const part = (d, year, e) => [
+    d.day || null,
+    d.mo ? (abbr ? MONTHS[d.mo - 1].slice(0, 3) : MONTHS[d.mo - 1]) : null,
+    year ? d.num : null,
+    year ? e : null,
+  ].filter((x) => x !== null).join(" ");
+  if (a.num === b.num && ea === eb && a.mo && b.mo) {
+    return a.mo === b.mo && a.day && b.day
+      ? `${a.day} – ${part(b, true, era(b, eb))}`
+      : `${part(a, false)} – ${part(b, true, era(b, eb))}`;
+  }
+  return `${part(a, true, ea !== eb ? era(a, ea) : null)} – ${part(b, true, era(b, eb))}`;
+}
+
 // Syntax:  - [2026] Title | description      - [500 BCE ~ 300 BCE] Title
 function parseSource(src) {
-  const opts = { layout: "alternate" };
+  const opts = { layout: "alternate", width: "full" };
   const events = [];
   const errors = [];
   for (const raw of src.split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
-    const opt = /^(layout)\s*:\s*(\w+)$/i.exec(line);
-    if (opt) { opts.layout = opt[2].toLowerCase(); continue; }
+    const opt = /^(layout|width)\s*:\s*(\w+)$/i.exec(line);
+    if (opt) { opts[opt[1].toLowerCase()] = opt[2].toLowerCase(); continue; }
     const m = /^[-*]\s*\[([^\]]+)\]\s*(.*)$/.exec(line);
     if (!m) { errors.push(line); continue; }
     const [a, b] = m[1].split("~");
@@ -60,9 +78,7 @@ function parseSource(src) {
     const [title, ...desc] = m[2].split("|");
     events.push({
       t, tEnd,
-      date: db
-        ? `${label(da, eraA, eraA !== eraB)} – ${label(db, eraB, true)}`
-        : label(da, eraA, true),
+      date: db ? rangeLabel(da, eraA, db, eraB) : label(da, eraA, true),
       title: title.trim(),
       desc: desc.join("|").trim(),
     });
@@ -83,7 +99,7 @@ function findBreaks(gaps) {
     const rest = gaps.filter((g, i) => !br[i] && i !== mi);
     if (mi < 0 || !rest.length) break;
     const mean = rest.reduce((a, b) => a + b, 0) / rest.length;
-    if (mean > 0 && gaps[mi] > 4 * mean && gaps[mi] > 0.2 * total) br[mi] = true;
+    if (mean > 0 && gaps[mi] > 4 * mean && gaps[mi] > 0.35 * total) br[mi] = true;
     else break;
   }
   return br;
@@ -138,7 +154,7 @@ function computeLayout(events, W, opts) {
   const nBreaks = br.filter(Boolean).length;
   const lin = gaps.map((g, i) => (br[i] ? null : g)).filter((g) => g !== null);
   const unit = Math.min(54, avail / Math.max(1, gaps.length));
-  const breakW = unit;
+  const breakW = Math.max(unit, Math.min(90, avail * 0.14));
   const linAvail = avail - nBreaks * breakW;
   const sumG = lin.reduce((a, b) => a + b, 0);
 
@@ -181,7 +197,8 @@ function computeLayout(events, W, opts) {
       xEnd: ev.tEnd !== null ? mapT(ev.tEnd) : null };
   });
   const breaks = [];
-  br.forEach((b, i) => { if (b) breaks.push({ a: x[i], b: x[i + 1] }); });
+  br.forEach((b, i) => { if (b) breaks.push({ a: x[i], b: x[i + 1], years: gaps[i] }); });
+
   return { cells, breaks };
 }
 
@@ -203,6 +220,26 @@ function inline(parent, text) {
   }
 }
 
+// Never break a word mid-way: shrink the text of any element whose longest
+// word does not fit its cell. Re-run once the embedded font has loaded.
+function fitText(root, track) {
+  if (!track.querySelectorAll) return;
+  const fit = () => {
+    for (const e of track.querySelectorAll(".mt-date, .mt-title, .mt-desc")) {
+      e.style.fontSize = "";
+      let size = parseFloat(getComputedStyle(e).fontSize);
+      const min = size * 0.72;
+      while (e.scrollWidth > e.clientWidth + 0.5 && size > min) {
+        size -= 0.25;
+        e.style.fontSize = size + "px";
+      }
+    }
+  };
+  fit();
+  const fonts = (root.doc || document).fonts;
+  if (fonts) Promise.all([fonts.load('1rem "MT CM"'), fonts.load('italic 1rem "MT CM"')]).then(fit, () => {});
+}
+
 function render(src, root, W) {
   const { opts, events, errors } = parseSource(src);
   if (!events.length) {
@@ -219,12 +256,27 @@ function render(src, root, W) {
     s.style.left = a + "px";
     s.style.width = Math.max(b - a, 0) + "px";
   };
+  const span = (y) => (y >= 1000 ? Math.round(y / 100) * 100 : y >= 100 ? Math.round(y / 10) * 10 : Math.round(y));
   let cursor = 0;
-  for (const { a, b } of breaks) {
+  for (const { a, b, years } of breaks) {
     const mid = (a + b) / 2;
-    seg(cursor, mid - 4);
-    for (const bx of [mid - 4, mid + 4]) el(axis, "mt-bar").style.left = bx + "px";
-    cursor = mid + 4;
+    const n = span(years);
+    const num = `~${n}`, unit = n === 1 ? "year" : "years";
+    const textW = Math.max(num.length, unit.length) * 4.1;
+    const fits = b - a >= textW + 52;
+    const half = fits ? textW / 2 + 15 : 4;   // cut the axis around the label
+    seg(cursor, mid - half);
+    for (const bx of [mid - half, mid + half]) {
+      const bar = el(axis, "mt-bar" + (fits ? " mt-tall" : ""));
+      bar.style.left = bx + "px";
+    }
+    if (fits) {
+      const l = el(axis, "mt-bl");
+      l.style.left = mid + "px";
+      el(l, "", num);
+      el(l, "", unit);
+    }
+    cursor = mid + half;
   }
   seg(cursor, W);
 
@@ -246,41 +298,97 @@ function render(src, root, W) {
     for (const c of ranged) {
       const r = el(axis, "mt-range");
       r.style.left = c.x + "px";
-      r.style.width = c.xEnd - c.x + "px";
+      r.addClass(side === 0 ? "mt-r-up" : "mt-r-down");
+      r.style.width = Math.max(c.xEnd - c.x, 6) + "px";
       r.style.height = th(c.lane) + "px";
       r.style[side === 0 ? "bottom" : "top"] = 1 + offs[c.lane] + "px";
     }
-    if (laneEnds.length) band[side] = offs[laneEnds.length - 1] + th(laneEnds.length - 1) + 1;
+    if (laneEnds.length) band[side] = offs[laneEnds.length - 1] + th(laneEnds.length - 1) + 5;
   }
+  const pad = [band[0] ? band[0] + 4 : 0, band[1] ? band[1] + 4 : 0];
   for (const c of cells) {
-    const cell = el(track, "mt-cell " + (c.side === 0 ? "mt-up" : "mt-down"));
+    const cell = el(track, "mt-cell " + (c.side === 0 ? "mt-up" : "mt-down") + (c.w < 125 ? " mt-tight" : ""));
     cell.style.marginLeft = c.x + "px";
     cell.style.width = c.w + "px";
-    if (band[c.side]) cell.style[c.side === 0 ? "paddingBottom" : "paddingTop"] = band[c.side] + 4 + "px";
+    if (pad[c.side]) cell.style[c.side === 0 ? "paddingBottom" : "paddingTop"] = pad[c.side] + "px";
     el(cell, "mt-date", c.ev.date);
     if (c.ev.title) inline(el(cell, "mt-title"), c.ev.title);
     if (c.ev.desc) inline(el(cell, "mt-desc"), c.ev.desc);
   }
+  fitText(root, track);
   if (errors.length) el(root, "mt-error", "Could not parse: " + errors.join("; "));
+}
+
+// The part of the pane the user can actually see: clipped by the leaf, the window
+// and any sidebar that overlaps it (floating / pushed sidebars, split panes).
+function visibleBounds(pane) {
+  const doc = pane.ownerDocument, win = doc.defaultView;
+  const p = pane.getBoundingClientRect();
+  let left = Math.max(p.left, 0);
+  let right = Math.min(p.left + pane.clientWidth, win.innerWidth);
+  const leaf = pane.closest(".workspace-leaf");
+  if (leaf) {
+    const l = leaf.getBoundingClientRect();
+    left = Math.max(left, l.left);
+    right = Math.min(right, l.right);
+  }
+  const mid = (left + right) / 2;
+  for (const sel of [".workspace-split.mod-left-split", ".workspace-split.mod-right-split"]) {
+    const s = doc.querySelector(sel);
+    if (!s) continue;
+    const r = s.getBoundingClientRect();
+    if (r.width < 1 || r.right <= left || r.left >= right) continue;
+    if ((r.left + r.right) / 2 < mid) left = Math.max(left, r.right);
+    else right = Math.min(right, r.left);
+  }
+  return { left, right };
 }
 
 class MinimalTimeline extends Plugin {
   onload() {
+    const redraws = new Set();
+    // Sidebars animate open/closed: re-measure a few times while they move.
+    const kick = () => {
+      for (const ms of [0, 60, 160, 320, 520, 800]) setTimeout(() => redraws.forEach((f) => f()), ms);
+    };
+    this.registerEvent(this.app.workspace.on("resize", kick));
+    this.registerEvent(this.app.workspace.on("layout-change", kick));
+    this.registerDomEvent(window, "resize", kick);
+
     this.registerMarkdownCodeBlockProcessor("timeline", (src, elmt, ctx) => {
       const root = elmt.createDiv({ cls: "mt-timeline" });
       const child = new MarkdownRenderChild(elmt);
-      let last = 0;
+      const { opts } = parseSource(src);
+      let last = "";
       const draw = () => {
+        if (!root.isConnected) return;
+        // "full": break out of the readable line width and span the visible pane.
+        const pane = opts.width === "text" ? null : root.closest(".markdown-preview-view, .cm-scroller");
+        if (pane) {
+          root.style.marginLeft = "0px";
+          root.style.width = "";
+          const r = root.getBoundingClientRect();
+          const { left, right } = visibleBounds(pane);
+          const gutter = 20;
+          const width = Math.floor(right - left - 2 * gutter);
+          if (width <= 0 || !r.width) return;
+          root.style.marginLeft = Math.round(left + gutter - r.left) + "px";
+          root.style.width = width + "px";
+        }
         const w = Math.floor(root.clientWidth);
-        if (!w || w === last) return;
-        last = w;
+        const key = w + "|" + root.style.marginLeft;
+        if (!w || key === last) return;
+        last = key;
         root.empty();
         render(src, root, w);
       };
       child.onload = () => {
+        redraws.add(draw);
         const ro = new ResizeObserver(() => requestAnimationFrame(draw));
         ro.observe(root);
-        child.register(() => ro.disconnect());
+        const pane = root.closest(".markdown-preview-view, .cm-scroller");
+        if (pane) ro.observe(pane);
+        child.register(() => { ro.disconnect(); redraws.delete(draw); });
         draw();
       };
       ctx.addChild(child);
