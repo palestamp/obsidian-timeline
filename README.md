@@ -2,6 +2,8 @@
 
 Two-colour, LaTeX-style (Computer Modern) timeline for Obsidian. No build step needed to use it.
 
+![Timeline of Kant's works and their context, 1739 to 1863, with events alternating above and below a proportional axis](images/kant-timeline.png)
+
 ## Install
 Copy or symlink this folder to `<vault>/.obsidian/plugins/minimal-timeline/` and enable it.
 
