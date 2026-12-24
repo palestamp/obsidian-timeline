@@ -11,15 +11,16 @@ A two-colour timeline for [Obsidian](https://obsidian.md) in the style of a LaTe
 
 ## Installation
 
+### From Obsidian
+1. Open **Settings → Community plugins** and turn on community plugins if asked.
+2. Select **Browse**, search for **Minimal Timeline**, then select **Install** and **Enable**.
+
+You can also select **Add to Obsidian** on the [plugin's page](https://community.obsidian.md/plugins/minimal-timeline).
+
 ### Manual
 1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/palestamp/obsidian-timeline/releases/latest).
-2. Put them in a folder named `minimal-timeline` inside your vault's plugins folder: `<vault>/.obsidian/plugins/minimal-timeline/`. Create the folders if they don't exist. `.obsidian` is hidden by default in most file managers.
+2. Put them in `<vault>/.obsidian/plugins/minimal-timeline/`. Create the folders if they don't exist. `.obsidian` is hidden by default in most file managers.
 3. Restart Obsidian, then enable **Minimal Timeline** under **Settings → Community plugins**.
-
-To update, replace the three files with those from a newer release.
-
-### With BRAT
-If you use the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, add `palestamp/obsidian-timeline` as a beta plugin.
 
 ## Quick start
 
