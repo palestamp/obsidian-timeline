@@ -25,3 +25,6 @@ width: full           # full (default: spans the whole pane) | text (stay within
 
 ## Development
 Edit `src.css`, then run `node build.js` to regenerate `styles.css` (embeds the fonts from `fonts/`).
+
+## License
+MIT, see `LICENSE`. The embedded Computer Modern fonts come from KaTeX (MIT, see `fonts/KATEX-LICENSE.txt`).

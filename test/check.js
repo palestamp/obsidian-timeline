@@ -6,7 +6,7 @@ const path = require("path");
 const Module = require("module");
 const orig = Module._load;
 Module._load = function (r, ...a) {
-  return r === "obsidian" ? { Plugin: class {}, MarkdownRenderChild: class {} } : orig.call(this, r, ...a);
+  return r === "obsidian" ? { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, MarkdownRenderChild: class {} } : orig.call(this, r, ...a);
 };
 const { parseSource, computeLayout } = require("../main.js")._internals;
 

@@ -2,12 +2,13 @@
    Type: Computer Modern (KaTeX_Main) for the LaTeX look. */
 .mt-timeline {
   --mt-ink: var(--text-normal);
-  color: var(--mt-ink);
+  color: var(--mt-text, var(--mt-ink));
   padding: 1.25rem 0;
   box-sizing: border-box;
   font-family: "MT CM", "Latin Modern Roman", "Palatino Linotype", Georgia, serif;
   font-size: 1rem;
 }
+.mt-timeline.mt-theme-font { font-family: inherit; }
 .mt-track {
   display: grid;
   grid-template-columns: 100%;

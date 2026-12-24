@@ -1,4 +1,12 @@
-const { Plugin, MarkdownRenderChild } = require("obsidian");
+const { Plugin, PluginSettingTab, Setting, MarkdownRenderChild } = require("obsidian");
+
+const DEFAULT_SETTINGS = {
+  layout: "alternate",   // alternate | above | below
+  width: "full",         // full | text
+  textColor: "",         // "" = follow the theme
+  lineColor: "",         // "" = follow the theme
+  useCmFont: true,       // Computer Modern; off = use the theme font
+};
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"];
@@ -55,8 +63,8 @@ function rangeLabel(a, ea, b, eb) {
 }
 
 // Syntax:  - [2026] Title | description      - [500 BCE ~ 300 BCE] Title
-function parseSource(src) {
-  const opts = { layout: "alternate", width: "full" };
+function parseSource(src, defaults) {
+  const opts = Object.assign({ layout: "alternate", width: "full" }, defaults);
   const events = [];
   const errors = [];
   for (const raw of src.split("\n")) {
@@ -148,7 +156,9 @@ function computeLayout(events, W, opts) {
   const n = events.length;
   const CAP = 260;
   const tail = Math.min(CAP, Math.max(110, W * 0.18));
-  const avail = Math.max(W - tail, 40);
+  // Sparse timelines stay compact: roughly 150px per gap instead of the whole pane.
+  const avail = Math.min(Math.max(W - tail, 40), Math.max(n - 1, 1) * 150);
+  const width = avail + tail;
   const gaps = events.slice(1).map((e, i) => e.t - events[i].t);
   const br = findBreaks(gaps);
   const nBreaks = br.filter(Boolean).length;
@@ -186,12 +196,12 @@ function computeLayout(events, W, opts) {
         return x[k] + (span ? ((t - events[k].t) / span) * (x[k + 1] - x[k]) : 0);
       }
     }
-    return Math.min(x[n - 1] + (t - events[n - 1].t) * scale, W);
+    return Math.min(x[n - 1] + (t - events[n - 1].t) * scale, width);
   };
 
-  const sides = assignSides(x, W, opts.layout, CAP);
+  const sides = assignSides(x, width, opts.layout, CAP);
   const cells = events.map((ev, i) => {
-    let next = W;
+    let next = width;
     for (let k = i + 1; k < n; k++) if (sides[k] === sides[i]) { next = x[k]; break; }
     return { ev, x: x[i], w: Math.min(next - x[i], CAP), side: sides[i],
       xEnd: ev.tEnd !== null ? mapT(ev.tEnd) : null };
@@ -199,7 +209,7 @@ function computeLayout(events, W, opts) {
   const breaks = [];
   br.forEach((b, i) => { if (b) breaks.push({ a: x[i], b: x[i + 1], years: gaps[i] }); });
 
-  return { cells, breaks };
+  return { cells, breaks, width };
 }
 
 /* ---------- rendering ---------- */
@@ -240,14 +250,18 @@ function fitText(root, track) {
   if (fonts) Promise.all([fonts.load('1rem "MT CM"'), fonts.load('italic 1rem "MT CM"')]).then(fit, () => {});
 }
 
-function render(src, root, W) {
-  const { opts, events, errors } = parseSource(src);
+function render(src, root, W, defaults) {
+  const { opts, events, errors } = parseSource(src, defaults);
   if (!events.length) {
     el(root, "mt-error", "Timeline: no events. Use lines like “- [2026] Title”.");
     return;
   }
-  const { cells, breaks } = computeLayout(events, W, opts);
+  const { cells, breaks, width: axisW } = computeLayout(events, W, opts);
   const track = el(root, "mt-track");
+  if (axisW < W - 1) {          // compact (sparse) timeline: centre it in the pane
+    track.style.width = axisW + "px";
+    track.style.margin = "0 auto";
+  }
 
   // axis: line segments, with a  -||-  gap wherever the time scale is cut
   const axis = el(track, "mt-axis");
@@ -278,7 +292,7 @@ function render(src, root, W) {
     }
     cursor = mid + half;
   }
-  seg(cursor, W);
+  seg(cursor, axisW);
 
   // Range bars sit on the event's own side of the axis. Overlapping bars on one
   // side get separate lanes, alternating thin / thick so they stay distinguishable.
@@ -344,9 +358,64 @@ function visibleBounds(pane) {
   return { left, right };
 }
 
+class TimelineSettingTab extends PluginSettingTab {
+  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
+
+  display() {
+    const { containerEl } = this;
+    const plugin = this.plugin;
+    containerEl.empty();
+    const save = async (key, value) => {
+      plugin.settings[key] = value;
+      await plugin.saveData(plugin.settings);
+      plugin.redrawAll();
+    };
+
+    new Setting(containerEl)
+      .setName("Default layout")
+      .setDesc("Where events sit relative to the axis. A `layout:` line inside a block overrides this.")
+      .addDropdown((d) => d
+        .addOptions({ alternate: "Alternate", above: "Above", below: "Below" })
+        .setValue(plugin.settings.layout)
+        .onChange((v) => save("layout", v)));
+
+    new Setting(containerEl)
+      .setName("Default width")
+      .setDesc("Full spans the whole pane; text stays within the text column. A `width:` line inside a block overrides this.")
+      .addDropdown((d) => d
+        .addOptions({ full: "Full pane", text: "Text column" })
+        .setValue(plugin.settings.width)
+        .onChange((v) => save("width", v)));
+
+    const colour = (key, name, desc) => new Setting(containerEl)
+      .setName(name)
+      .setDesc(desc)
+      .addColorPicker((c) => c
+        .setValue(plugin.settings[key] || "#000000")
+        .onChange((v) => save(key, v)))
+      .addExtraButton((b) => b
+        .setIcon("rotate-ccw")
+        .setTooltip("Use theme colour")
+        .onClick(async () => { await save(key, ""); this.display(); }));
+    colour("textColor", "Text colour", "Dates, titles and descriptions. Reset to follow the theme.");
+    colour("lineColor", "Line colour", "Axis, breaks, range bars and stems. Reset to follow the theme.");
+
+    new Setting(containerEl)
+      .setName("Computer Modern font")
+      .setDesc("The LaTeX look. Turn off to use your theme's font instead.")
+      .addToggle((t) => t
+        .setValue(plugin.settings.useCmFont)
+        .onChange((v) => save("useCmFont", v)));
+  }
+}
+
 class MinimalTimeline extends Plugin {
-  onload() {
+  async onload() {
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    this.rev = 0;
     const redraws = new Set();
+    this.redrawAll = () => { this.rev++; redraws.forEach((f) => f()); };
+    this.addSettingTab(new TimelineSettingTab(this.app, this));
     // Sidebars animate open/closed: re-measure a few times while they move.
     const kick = () => {
       for (const ms of [0, 60, 160, 320, 520, 800]) setTimeout(() => redraws.forEach((f) => f()), ms);
@@ -358,10 +427,14 @@ class MinimalTimeline extends Plugin {
     this.registerMarkdownCodeBlockProcessor("timeline", (src, elmt, ctx) => {
       const root = elmt.createDiv({ cls: "mt-timeline" });
       const child = new MarkdownRenderChild(elmt);
-      const { opts } = parseSource(src);
       let last = "";
       const draw = () => {
         if (!root.isConnected) return;
+        const cfg = this.settings;
+        const { opts } = parseSource(src, { layout: cfg.layout, width: cfg.width });
+        root.style.setProperty("--mt-ink", cfg.lineColor || "var(--text-normal)");
+        root.style.setProperty("--mt-text", cfg.textColor || "var(--mt-ink)");
+        root.toggleClass("mt-theme-font", !cfg.useCmFont);
         // "full": break out of the readable line width and span the visible pane.
         const pane = opts.width === "text" ? null : root.closest(".markdown-preview-view, .cm-scroller");
         if (pane) {
@@ -376,11 +449,11 @@ class MinimalTimeline extends Plugin {
           root.style.width = width + "px";
         }
         const w = Math.floor(root.clientWidth);
-        const key = w + "|" + root.style.marginLeft;
+        const key = w + "|" + root.style.marginLeft + "|" + this.rev;
         if (!w || key === last) return;
         last = key;
         root.empty();
-        render(src, root, w);
+        render(src, root, w, opts);
       };
       child.onload = () => {
         redraws.add(draw);
